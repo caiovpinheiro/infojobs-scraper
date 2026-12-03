@@ -97,9 +97,11 @@ async function entrarNoPandape(page) {
   for (let tentativa = 1; tentativa <= 3; tentativa++) {
     try {
       await page.waitForFunction(() => typeof window.getRecaptchaToken === "function", { timeout: 20000 });
-    } catch {
-      if (tentativa === 3) throw new Error("o captcha do Pandapé não carregou. url atual: " + page.url());
-      await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
+    } catch (error) {
+      const motivo = String(error && error.message || error).split("\n")[0];
+      log("captcha não ficou pronto, tentativa", tentativa + ":", motivo);
+      if (tentativa === 3) throw new Error("o captcha do Pandapé não carregou (" + motivo + "). url atual: " + page.url());
+      await page.reload({ waitUntil: "domcontentloaded" }).catch((erro) => log("reload falhou:", erro.message.split("\n")[0]));
       continue;
     }
     await email.first().fill(PANDAPE_EMAIL);
@@ -145,7 +147,8 @@ async function fazerLogin() {
   const browser = await chromium.launch({
     headless: false,
     ignoreDefaultArgs: ["--enable-automation"],
-    args: ["--disable-blink-features=AutomationControlled", "--no-sandbox"]
+    // No Docker o /dev/shm tem 64 MB e a aba do Chrome trava ao carregar o reCAPTCHA.
+    args: ["--disable-blink-features=AutomationControlled", "--no-sandbox", "--disable-dev-shm-usage"]
   });
   let page;
   let mailPage;
@@ -160,6 +163,7 @@ async function fazerLogin() {
       Object.defineProperty(navigator, "webdriver", { get: () => undefined });
     });
     page = await context.newPage();
+    page.on("crash", () => log("a aba do Chrome travou (crash) em", page.url().split("?")[0]));
 
     await page.goto("https://pandape.infojobs.com.br/Company/Vacancy", { waitUntil: "domcontentloaded" });
     try {
