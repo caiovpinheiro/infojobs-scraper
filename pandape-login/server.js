@@ -88,6 +88,19 @@ async function avisoDaPagina(page) {
   const aviso = texto.split("\n").map((linha) => linha.trim()).find((linha) => linha.length > 8 && linha.length < 180 && /captcha|senha|inv[aá]lid|falhou|erro/i.test(linha));
   return aviso || "";
 }
+// O waitForFunction do Playwright usa eval e a CSP do Pandapé bloqueia. O page.evaluate não passa pela CSP.
+async function esperarCaptchaPronto(page, timeout) {
+  const limite = Date.now() + timeout;
+  while (true) {
+    const pronto = await page.evaluate(() => typeof window.getRecaptchaToken === "function").catch((erro) => {
+      if (/Execution context was destroyed|navigat/i.test(erro.message)) return false;
+      throw erro;
+    });
+    if (pronto) return;
+    if (Date.now() > limite) throw new Error("getRecaptchaToken não apareceu em " + timeout / 1000 + "s");
+    await page.waitForTimeout(500);
+  }
+}
 async function entrarNoPandape(page) {
   const email = page.locator("#Username").or(page.getByRole("textbox", { name: /email ou nome de usu[aá]rio/i }));
   const senha = page.locator("#Password").or(page.getByRole("textbox", { name: /^senha$/i }));
@@ -96,7 +109,7 @@ async function entrarNoPandape(page) {
   let ultimoAviso = "";
   for (let tentativa = 1; tentativa <= 3; tentativa++) {
     try {
-      await page.waitForFunction(() => typeof window.getRecaptchaToken === "function", { timeout: 20000 });
+      await esperarCaptchaPronto(page, 20000);
     } catch (error) {
       const motivo = String(error && error.message || error).split("\n")[0];
       log("captcha não ficou pronto, tentativa", tentativa + ":", motivo);
